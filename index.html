@@ -104,6 +104,77 @@ function vnDateV864(){
   }
   if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
 }
+/* V8.67: chức năng GÓP Ý DỰ THẢO VĂN BẢN, mở ngay trong Trung tâm AI.
+   Đường dẫn công cụ KHÔNG ghi trong mã nguồn (kho này công khai) mà lưu ở app_shared_state, khóa 'gopy', chỉ đọc sau khi đăng nhập. */
+function gopYV867(){
+  if(window.__gopYV867)return; window.__gopYV867=true;
+  const KEY='gopY',TEN='Góp ý dự thảo',HOP_LE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+  if(!APP_PERMISSION_DEFS.some(x=>x[0]===KEY)){
+    const i=APP_PERMISSION_DEFS.findIndex(x=>x[0]==='meeting');
+    APP_PERMISSION_DEFS.splice(i+1,0,[KEY,'Góp ý dự thảo văn bản']);
+  }
+  APP_DEFAULT_PERMS[KEY]=true;
+  if(currentAppPermissions&&currentAppPermissions[KEY]===undefined)currentAppPermissions[KEY]=true;
+
+  const btn=document.createElement('button');
+  btn.className='tt-left-item';btn.dataset.perm=KEY;btn.dataset.page=KEY;
+  btn.innerHTML='<span>💬</span>'+TEN;
+  btn.onclick=()=>showCenterPage(KEY,btn);
+  document.querySelector('.tt-left-item[data-perm="meeting"]').after(btn);
+
+  const sec=document.createElement('section');
+  sec.id='gopYPage';sec.className='tt-section';sec.style.display='none';
+  sec.innerHTML=
+    '<div class="tt-section-head compact"><div><div class="tt-kicker">XIN Ý KIẾN VĂN BẢN</div><h2>GÓP Ý DỰ THẢO VĂN BẢN</h2>'+
+    '<p>Gửi dự thảo xin ý kiến Ban Thường vụ, Ban Chấp hành, trưởng, phó các phòng ban đơn vị, Ban Xây dựng Đảng; tổng hợp nội dung sửa đổi, bổ sung.</p></div></div>'+
+    '<div class="sheet-toolbar"><div><b>Công cụ góp ý dự thảo văn bản</b><span>Mỗi đồng chí chỉ xem được ý kiến của mình; người tổng hợp xem được toàn bộ.</span></div>'+
+    '<div class="sheet-actions"><button class="btn light" id="gopYTai">↻ Tải lại</button><button class="btn light" id="gopYMo">↗ Mở toàn màn hình</button>'+
+    '<button class="btn light" id="gopYCai" style="display:none">⚙ Đường dẫn</button></div></div>'+
+    '<div class="sheet-note" id="gopYBao" style="display:none"></div>'+
+    '<div id="gopYForm" class="sheet-toolbar" style="display:none"><input id="gopYUrl" placeholder="Dán đường dẫn công cụ góp ý, kết thúc bằng /exec" style="flex:1;min-width:220px;padding:9px;border:1px solid #dccbbf;border-radius:7px"><button class="btn primary" id="gopYLuu">💾 Lưu</button></div>'+
+    '<div class="sheet-frame-wrap" id="gopYKhung" style="display:none"><iframe id="gopYFrame" title="Góp ý dự thảo văn bản" allow="clipboard-read; clipboard-write"></iframe></div>';
+  document.getElementById('sheetPage').before(sec);
+
+  const $g=id=>document.getElementById(id);
+  let url='';
+  const bao=t=>{$g('gopYBao').textContent=t||'';$g('gopYBao').style.display=t?'block':'none'};
+  async function moKhung(lai){
+    $g('gopYCai').style.display=isAdmin?'':'none';
+    if(url&&!lai)return;
+    bao('Đang mở công cụ góp ý...');
+    try{
+      const {data,error}=await sb.from('app_shared_state').select('state').eq('state_key','gopy').maybeSingle();
+      if(error)throw error;
+      const u=String(data&&data.state&&data.state.url||'');
+      if(!HOP_LE.test(u)){
+        bao(isAdmin?'Chưa có đường dẫn công cụ góp ý. Dán đường dẫn vào ô dưới rồi bấm Lưu.':'Chưa cài đường dẫn công cụ góp ý. Đề nghị báo quản trị viên.');
+        $g('gopYForm').style.display=isAdmin?'flex':'none';return;
+      }
+      url=u;$g('gopYKhung').style.display='block';$g('gopYFrame').src=u;bao('');
+    }catch(e){bao('Không mở được công cụ góp ý: '+(e.message||e)+'. Bấm "Tải lại" để thử lại.')}
+  }
+  $g('gopYTai').onclick=()=>moKhung(true);
+  $g('gopYMo').onclick=()=>{if(url)window.open(url,'_blank','noopener')};
+  $g('gopYCai').onclick=()=>{const f=$g('gopYForm');$g('gopYUrl').value=url;f.style.display=f.style.display==='none'?'flex':'none'};
+  $g('gopYLuu').onclick=async()=>{
+    if(!isAdmin)return;
+    const u=$g('gopYUrl').value.trim();
+    if(!HOP_LE.test(u))return bao('Đường dẫn chưa đúng. Đường dẫn phải bắt đầu bằng https://script.google.com/macros/s/ và kết thúc bằng /exec.');
+    const ses=(await sb.auth.getSession()).data?.session;
+    const {error}=await sb.from('app_shared_state').upsert({state_key:'gopy',state:{url:u},updated_at:new Date().toISOString(),updated_by:ses&&ses.user.id},{onConflict:'state_key'});
+    if(error)return bao('Chưa lưu được: '+error.message);
+    $g('gopYForm').style.display='none';moKhung(true);
+  };
+
+  const anCu=window.hideCenterPages,hienCu=window.showCenterPage;
+  window.hideCenterPages=function(){anCu();sec.style.display='none'};
+  window.showCenterPage=function(page,b){
+    if(page!==KEY)return hienCu(page,b);
+    if(!requirePerm(KEY))return;
+    hideCenterPages();sec.style.display='block';setLeftActive(b||btn,TEN);moKhung(false);
+    window.scrollTo({top:0,behavior:'smooth'});
+  };
+}
 (async()=>{
   try{
     const files=[1,2,3,4,5,6,7,8,9].map(n=>'v861/part'+String(n).padStart(2,'0')+'.txt');
@@ -134,6 +205,9 @@ function vnDateV864(){
 
     /* V8.64: hiển thị và nhập ngày theo kiểu Việt Nam (ngày/tháng/năm) */
     html=html.replace('</body>',()=>'<script>('+vnDateV864.toString()+')();<\/script></body>');
+
+    /* V8.67: thêm chức năng Góp ý dự thảo văn bản */
+    html=html.replace('</body>',()=>'<script>('+gopYV867.toString()+')();<\/script></body>');
 
     try{
       const raw=localStorage.getItem('sb-uycbkcdmkxgbbdqjyqpt-auth-token');
